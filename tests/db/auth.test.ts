@@ -56,7 +56,10 @@ async function admin(tx: Tx, data: { email?: string; failedAttempts?: number; lo
   });
 }
 const row = (tx: Tx, id: string) => tx.adminUser.findUniqueOrThrow({ where: { id } });
-const login = (tx: Tx, password: string, now: Date, email = EMAIL) => attemptLogin(tx, { email, password, now });
+// A rate-limit key of its own per call (SEC-M5-01): attempts of one test never share a counter or its row lock, so the
+// lockout and barrier tests below keep testing the account row. The limit's own tests pass one key on purpose.
+const key = () => `login:test-${randomUUID()}`;
+const login = (tx: Tx, password: string, now: Date, email = EMAIL) => attemptLogin(tx, { email, password, now, rateKey: key() });
 
 describe("attemptLogin: lockout (K3, D9)", { timeout: 60_000 }, () => {
   it("four failures leave the account open; the fifth locks it for 15 minutes and resets the counter", async () => {
@@ -193,7 +196,7 @@ describe("attemptLogin under concurrency (K5, D9.2)", { timeout: 60_000 }, () =>
     const a = db.$transaction(
       async (tx) => {
         pidA = await backendPid(tx);
-        await attemptLogin(tx, { email, password: WRONG, now: new Date() });
+        await attemptLogin(tx, { email, password: WRONG, now: new Date(), rateKey: key() });
         signalA();
         await gateA;
       },
@@ -204,7 +207,7 @@ describe("attemptLogin under concurrency (K5, D9.2)", { timeout: 60_000 }, () =>
       async (tx) => {
         pidB = await backendPid(tx);
         signalB();
-        return attemptLogin(tx, { email, password: WRONG, now: new Date() });
+        return attemptLogin(tx, { email, password: WRONG, now: new Date(), rateKey: key() });
       },
       { maxWait: 10_000, timeout: 30_000 },
     );
@@ -243,7 +246,7 @@ describe("attemptLogin under concurrency (K5, D9.2)", { timeout: 60_000 }, () =>
     const a = db.$transaction(
       async (tx) => {
         pidA = await backendPid(tx);
-        const result = await attemptLogin(tx, { email, password: WRONG, now }); // the fifth failure: locks
+        const result = await attemptLogin(tx, { email, password: WRONG, now, rateKey: key() }); // the fifth failure: locks
         signalA();
         await gateA;
         return result;
@@ -255,7 +258,7 @@ describe("attemptLogin under concurrency (K5, D9.2)", { timeout: 60_000 }, () =>
       async (tx) => {
         pidB = await backendPid(tx);
         signalB();
-        return attemptLogin(tx, { email, password: RIGHT, now });
+        return attemptLogin(tx, { email, password: RIGHT, now, rateKey: key() });
       },
       { maxWait: 10_000, timeout: 30_000 },
     );
@@ -282,7 +285,7 @@ describe("attemptLogin under concurrency (K5, D9.2)", { timeout: 60_000 }, () =>
     const salt = fixture.passwordHash.split("$")[4];
     const now = new Date();
     scryptCalls.mockClear();
-    const results = await Promise.all(Array.from({ length: 12 }, () => attemptLogin(db, { email, password: WRONG, now })));
+    const results = await Promise.all(Array.from({ length: 12 }, () => attemptLogin(db, { email, password: WRONG, now, rateKey: key() })));
     expect(results.every((r) => !r.ok)).toBe(true);
     // Every attempt runs one scrypt; only those that reserved an attempt use the account's salt.
     expect(scryptCalls).toHaveBeenCalledTimes(12);
@@ -291,6 +294,38 @@ describe("attemptLogin under concurrency (K5, D9.2)", { timeout: 60_000 }, () =>
     expect(await db.adminUser.findUniqueOrThrow({ where: { email } })).toMatchObject({
       failedAttempts: 0,
       lockedUntil: new Date(now.getTime() + 15 * MIN),
+    });
+  });
+});
+
+// SEC-M5-01 (M5.3, decided 2026-12-02), written from System Design §4.4 and §9: at most 30 failed attempts per IP
+// key per 10-minute window; the 31st is refused before the account UPDATE and before scrypt; a success gives its
+// count back; another key and the next window are unaffected.
+describe("attemptLogin: failure limit per IP (SEC-M5-01)", { timeout: 60_000 }, () => {
+  it("refuses the 31st attempt of one key in a window, even with the right password, without touching the account or running scrypt", async () => {
+    await rolledBack(async (tx) => {
+      const a = await admin(tx);
+      const rateKey = key();
+      for (let i = 0; i < 30; i++) {
+        expect(await attemptLogin(tx, { email: `nobody-${i}@x.test`, password: WRONG, now: NOW, rateKey })).toEqual({ ok: false });
+      }
+      scryptCalls.mockClear();
+      expect(await attemptLogin(tx, { email: EMAIL, password: RIGHT, now: at(9 * MIN), rateKey })).toEqual({ ok: false });
+      expect(scryptCalls).not.toHaveBeenCalled();
+      expect(await row(tx, a.id)).toMatchObject({ failedAttempts: 0, lockedUntil: null, updatedAt: a.updatedAt });
+      // Another IP is not limited, and the next window starts from zero.
+      expect(await attemptLogin(tx, { email: EMAIL, password: RIGHT, now: at(9 * MIN), rateKey: key() })).toEqual({ ok: true, adminId: a.id });
+      expect(await attemptLogin(tx, { email: EMAIL, password: RIGHT, now: at(10 * MIN), rateKey })).toEqual({ ok: true, adminId: a.id });
+    });
+  });
+
+  it("counts only failures: 35 successful logins of one key in a window all pass", async () => {
+    await rolledBack(async (tx) => {
+      const a = await admin(tx);
+      const rateKey = key();
+      for (let i = 0; i < 35; i++) {
+        expect(await attemptLogin(tx, { email: EMAIL, password: RIGHT, now: NOW, rateKey })).toEqual({ ok: true, adminId: a.id });
+      }
     });
   });
 });

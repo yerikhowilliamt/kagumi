@@ -220,6 +220,7 @@ describe("login (D11)", () => {
     dbRead = () => () => {
       throw Object.assign(new Error(`connection failed for ${EMAIL} / ${PASSWORD}`), { name: "PrismaClientKnownRequestError", code: "P1001" });
     };
+    vi.stubEnv("TRACKING_SECRET", "test-secret-not-real"); // the login rate key (SEC-M5-01), so the database is reached
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const { login } = await import("@/app/admin/actions");
     await expect(login(null, form())).resolves.toEqual({ error: "server" });

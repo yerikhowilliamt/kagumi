@@ -23,6 +23,20 @@ export function visitorHash({ ip, ua, now, secret }: { ip: string; ua: string; n
 }
 
 /**
+ * The login rate-limit key (SEC-M5-01, System Design §4.4): the visitor hash of the IP alone. The user agent is left
+ * out because the client chooses it (SEC-M5-02). Throws without a secret.
+ */
+export function loginRateKey(headers: Pick<Headers, "get">, now: Date, secret: string | undefined) {
+  return `login:${visitorHash({ ip: requestVisitor(headers).ip, ua: "", now, secret })}`;
+}
+
+/** Takes back one hit of `key` in the current window (a successful login, SEC-M5-01). No row: nothing happens. */
+export async function refundRateLimit(tx: Pick<Prisma.TransactionClient, "$executeRaw">, key: string, now: Date) {
+  const windowStart = new Date(Math.floor(now.getTime() / WINDOW_MS) * WINDOW_MS);
+  await tx.$executeRaw`UPDATE rate_limits SET count = count - 1 WHERE key = ${key} AND window_start = ${windowStart} AND count > 0`;
+}
+
+/**
  * Counts one hit for `key` in the current window and says whether it is within `limit`.
  * One atomic upsert: a concurrent hit on the same key waits for the row lock, so no update is lost.
  */

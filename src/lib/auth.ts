@@ -8,6 +8,7 @@ import { cache } from "react";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { normalizeEmail, verifyDummy, verifyPassword } from "./password";
+import { hitRateLimit, refundRateLimit } from "./tracking";
 
 export const SESSION_COOKIE = "kd_session";
 
@@ -15,6 +16,7 @@ const SESSION_MS = 7 * 24 * 60 * 60_000;
 const RENEW_BELOW_MS = 24 * 60 * 60_000;
 const MAX_PASSWORD = 1024;
 const MAX_EMAIL = 254;
+const LOGIN_LIMIT = 30; // failed attempts per IP per 10 minutes (System Design §9, SEC-M5-01)
 
 type Client = Prisma.TransactionClient;
 export type AdminSession = { sessionId: string; admin: { id: string; email: string } };
@@ -28,11 +30,13 @@ const sha256 = (token: string) => createHash("sha256").update(token).digest("hex
  */
 export async function attemptLogin(
   client: Client,
-  input: { email: string; password: string; now: Date },
+  input: { email: string; password: string; now: Date; rateKey: string },
 ): Promise<{ ok: true; adminId: string } | { ok: false }> {
   const email = normalizeEmail(input.email);
-  const { password, now } = input;
+  const { password, now, rateKey } = input;
   if (!email || email.length > MAX_EMAIL || password.length < 1 || password.length > MAX_PASSWORD) return { ok: false };
+  // SEC-M5-01: the per-IP limit comes before the account and scrypt, so a refused attempt costs one upsert.
+  if (!(await hitRateLimit(client, rateKey, now, LOGIN_LIMIT))) return { ok: false };
 
   // Runs on its own (no row lock held during scrypt); concurrent attempts are serialized by the row lock.
   const [row] = await client.$queryRaw<{ id: string; password_hash: string }[]>`
@@ -47,6 +51,7 @@ export async function attemptLogin(
   if (!row || !matches) return { ok: false };
 
   await client.adminUser.update({ where: { id: row.id }, data: { failedAttempts: 0, lockedUntil: null, updatedAt: now } });
+  await refundRateLimit(client, rateKey, now); // only failures fill the limit
   return { ok: true, adminId: row.id };
 }
 

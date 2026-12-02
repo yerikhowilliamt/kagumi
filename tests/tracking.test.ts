@@ -1,7 +1,7 @@
 // Visitor hash and request headers (milestone plan D3, System Design §4.6 step 3), written from the plan.
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { requestVisitor, visitorHash } from "@/lib/tracking";
+import { loginRateKey, requestVisitor, visitorHash } from "@/lib/tracking";
 
 const SECRET = "test-secret-not-a-real-value";
 const IP = "203.0.113.7";
@@ -40,6 +40,17 @@ describe("visitorHash (D3)", () => {
       expect(`checkout:${hash}`).not.toContain(ip);
       expect(`checkout:${hash}`.length).toBe(73);
     }
+  });
+
+  it("loginRateKey (SEC-M5-01) is login: + the hash of the IP alone: the user agent doesn't change it, the IP does", () => {
+    const now = at("2026-11-20T03:00:00Z");
+    const req = (ip: string, ua: string) => new Headers({ "x-forwarded-for": ip, "user-agent": ua });
+    const base = loginRateKey(req(IP, UA), now, SECRET);
+    expect(base).toBe(`login:${visitorHash({ ip: IP, ua: "", now, secret: SECRET })}`);
+    expect(loginRateKey(req(IP, `${UA} x`), now, SECRET)).toBe(base);
+    expect(loginRateKey(req("203.0.113.8", UA), now, SECRET)).not.toBe(base);
+    expect(base).not.toContain(IP);
+    expect(() => loginRateKey(req(IP, UA), now, undefined)).toThrow();
   });
 
   it("throws when the secret is missing or empty (no silent skip of the rate limit)", () => {

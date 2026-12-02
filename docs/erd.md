@@ -150,7 +150,7 @@ Fixed-window counters for public endpoints (checkout, tracking).
 
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
-| key | varchar(100) | PK (with windowStart) | e.g. `checkout:<visitorHash>`, `track:<visitorHash>` |
+| key | varchar(100) | PK (with windowStart) | e.g. `checkout:<visitorHash>`, `track:<visitorHash>`, `login:<hash of the IP alone>` |
 | windowStart | timestamptz | PK (with key) | Start of the 10-minute window |
 | count | int | not null, default 1 | Incremented with `INSERT … ON CONFLICT DO UPDATE` |
 

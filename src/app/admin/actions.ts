@@ -1,10 +1,11 @@
 "use server";
 // Every export of this file is a public endpoint (M2 plan D11, D23): only login and logout. logout is protected,
 // login is on the gate test's allow-list (D12).
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { attemptLogin, createSession, deleteSession, requireAdmin, SESSION_COOKIE } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { loginRateKey } from "@/lib/tracking";
 
 export type LoginState = { error: "invalid" | "server" } | null;
 
@@ -14,7 +15,8 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   if (typeof email !== "string" || typeof password !== "string") return { error: "invalid" };
   try {
     const now = new Date();
-    const result = await attemptLogin(db, { email, password, now });
+    const rateKey = loginRateKey(await headers(), now, process.env.TRACKING_SECRET);
+    const result = await attemptLogin(db, { email, password, now, rateKey });
     if (!result.ok) return { error: "invalid" };
     const { token } = await createSession(db, result.adminId, now);
     // D2, D8: no maxAge or expires; sessions.expires_at is the only clock.

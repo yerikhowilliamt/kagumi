@@ -53,14 +53,14 @@ npm ci
 
 ### Environment variables
 
-Copy `.env.example` to `.env` (git-ignored). The project owner supplies the values. A local `.env` only ever holds the **development** branch values; never put production values in a local file.
+Copy `.env.example` to `.env` (git-ignored). The project owner supplies the values. A local `.env` only ever holds the **development** branch values. The one local file with production values is `.env.prod-admin`, for the production run of `create-admin` (§4); never put production values in any other local file.
 
 | Variable | Value |
 | --- | --- |
 | `DATABASE_URL` | Pooled connection string of the development branch (host contains `-pooler`). Used by the app at runtime and by the seed and tests |
 | `DIRECT_URL` | Direct (unpooled) connection string of the development branch. Used by the Prisma CLI |
 | `DEV_DATABASE_HOST` | The direct host of the development branch (§4). The seed and `tests/db` refuse to run when `DATABASE_URL` points at any other host |
-| `TRACKING_SECRET` | Secret of the daily salt of the visitor hash (`src/lib/tracking.ts`), used by `createOrder` for the checkout rate limit. The project owner generates it (for example `openssl rand -hex 32`) and enters it; nobody else reads it. Without it every checkout returns the `server` result. The Vitest tests pass their own fake secret and don't need it |
+| `TRACKING_SECRET` | Secret of the daily salt of the visitor hash (`src/lib/tracking.ts`), used by `createOrder` for the checkout rate limit and by `login` for the login failure limit. The project owner generates it (for example `openssl rand -hex 32`) and enters it; nobody else reads it. Without it every checkout and every login returns the `server` result. The Vitest tests pass their own fake secret and don't need it |
 | `ADMIN_EMAIL` | Email of your development admin account. Read only by `node scripts/create-admin.ts` (§4) |
 | `ADMIN_PASSWORD` | Password of that account, 12 to 1024 characters. Read only by `node scripts/create-admin.ts`; never printed. Never a Vercel variable (System Design §8) |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` | Cloud name of the shop's Cloudinary account. Public: inlined into client code at build time, so a change needs a new build |
@@ -221,7 +221,7 @@ Not `.env.production.local`: Next.js loads that name into `next build`. Then run
 node --env-file=.env.prod-admin scripts/create-admin.ts
 ```
 
-It does not load `.env`. It refuses, with one line naming the rule and exit code 1, before any connection, unless `PROD_DATABASE_HOST` is set, the `DATABASE_URL` host with `-pooler.` removed equals it, and it differs from `DEV_DATABASE_HOST`; any other `CREATE_ADMIN_TARGET` value is refused too. The input rules and the output are the development ones. If it answers `DATABASE_URL host must equal PROD_DATABASE_HOST`, this prints which part of the file is off, as booleans, never a value:
+It does not load `.env`. It refuses, with one line naming the rule and exit code 1, before any connection, unless `PROD_DATABASE_HOST` is set, the `DATABASE_URL` host with `-pooler.` removed equals it, and, when `DEV_DATABASE_HOST` is set in that file, it differs from it. The file above doesn't set it, so check the host you type into `PROD_DATABASE_HOST` against the Neon console: it is the only proof of the target. Any other `CREATE_ADMIN_TARGET` value is refused too. The input rules and the output are the development ones. If it answers `DATABASE_URL host must equal PROD_DATABASE_HOST`, this prints which part of the file is off, as booleans, never a value:
 
 ```sh
 node --env-file=.env.prod-admin -e 'const e=process.env,u=e.DATABASE_URL??"",h=e.PROD_DATABASE_HOST??"",ok=URL.canParse(u),host=ok?new URL(u).hostname:"";console.log({urlParses:ok,prodHasPooler:h.includes("-pooler"),prodHasSlashColonAt:/[\/:@]/.test(h),prodLowercase:h===h.toLowerCase(),hostsMatch:host.replace("-pooler.",".")===h})'

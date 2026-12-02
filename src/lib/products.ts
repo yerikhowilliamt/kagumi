@@ -198,6 +198,8 @@ const lockProduct = async (tx: Client, id: string) =>
 export async function addMediaRow(tx: Client, productId: string, media: NewMedia): Promise<AdminMedia | "not_found" | "duplicate"> {
   if (!(await lockProduct(tx, productId))) return "not_found";
   if ((await tx.productMedia.count({ where: { publicId: media.publicId } })) > 0) return "duplicate";
+  // SEC-M5-05: an asset queued for destruction (a replayed response) is refused too, and left to its queue row.
+  if ((await tx.pendingDeletion.count({ where: { publicId: media.publicId } })) > 0) return "duplicate";
   const { _max } = await tx.productMedia.aggregate({ where: { productId }, _max: { sortOrder: true } });
   const isMain = media.kind === "IMAGE" && (await tx.productMedia.count({ where: { productId, isMain: true } })) === 0;
   return tx.productMedia.create({

@@ -801,6 +801,16 @@ describe("media rules (M3.4 K4, D11)", { timeout: 120_000 }, () => {
     });
   });
 
+  it("addMediaRow: duplicate for a public_id still queued in pending_deletions (SEC-M5-05); no row is written", async () => {
+    await rolledBack(async (tx) => {
+      const p = await product(tx);
+      const a = asset("IMAGE");
+      await tx.pendingDeletion.create({ data: { publicId: a.publicId, kind: "IMAGE" } });
+      expect(await addMediaRow(tx, p.id, a)).toBe("duplicate");
+      expect(await tx.productMedia.count({ where: { publicId: a.publicId } })).toBe(0);
+    });
+  });
+
   it("setMainRow moves the flag between images in one step; a video can't be main; another product's medium is not found", async () => {
     await rolledBack(async (tx) => {
       const p = await product(tx);
