@@ -383,7 +383,7 @@ The choices most expensive to reverse are recorded as ADRs: [ADR-0001](adrs/0001
 | Tracking: bot filter, invalid type/product, rate limit, visitor hash rotation | Vitest |
 | Order status change writes the status and its history row together. Order search by name and number | Vitest |
 | Critical flows | Playwright: add to cart → checkout → order appears in admin. Admin login (success, wrong password, lockout). Product edit visible on the storefront |
-| Accessibility & performance | Lighthouse mobile on the production preview: Performance ≥ 90, Accessibility ≥ 95, both themes |
+| Accessibility & performance | Lighthouse mobile (`npx lighthouse@13.6.0`, not a project dependency) against the production URL `https://kagumi-dough.vercel.app/`, which has the real photos (the preview reads the development branch): Performance ≥ 90, Accessibility ≥ 95, both themes, the median of three runs per theme. Each theme is forced with a Chrome flag, so the result does not depend on the measuring machine's OS theme (guide §3) |
 | Pre-launch security review | Manual review of 4.4–4.6 and §8 before going live |
 
 ## 11. Open Questions / Risks
