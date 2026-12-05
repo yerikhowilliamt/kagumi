@@ -31,4 +31,23 @@ export default async function globalSetup() {
     const assets = await db.$transaction((tx) => deleteProductRow(tx, id), { maxWait: 10_000 });
     if (assets?.length) await processDeletions(db, assets, (publicId, kind) => destroyAsset(publicId, kind));
   }
+  // M5.8: the first test of each worker paid the cold dev server (start-up, route compiles, first connections) and ran
+  // past the 30 s test timeout. Playwright starts the webServer before this setup, so each page route is requested
+  // once here, without a cookie: the admin pages redirect, but their route is compiled. The body is read to the end.
+  for (const path of WARM_UP) {
+    const response = await fetch(`http://localhost:3000${path}`, { redirect: "manual" });
+    await response.arrayBuffer();
+  }
 }
+
+// One URL per page route under src/app (tests/admin-actions.test.ts fails when a page has none).
+const WARM_UP = [
+  "/",
+  "/admin/login",
+  "/admin",
+  "/admin/pesanan",
+  "/admin/pesanan/1",
+  "/admin/produk",
+  "/admin/produk/baru",
+  "/admin/produk/00000000-0000-0000-0000-000000000000",
+];

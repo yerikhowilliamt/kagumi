@@ -293,6 +293,12 @@ describe("e2e global setup (D14, K8)", () => {
   // database import is recorded; nothing reaches a database.
   async function runSetup(guard: () => void) {
     const order: string[] = [];
+    const fetches: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      order.push("fetch");
+      fetches.push({ url: String(url), init });
+      return new Response("ok");
+    });
     const resets: { email: string; password: string }[] = [];
     const deletes: unknown[] = [];
     const txOptions: unknown[] = [];
@@ -338,13 +344,14 @@ describe("e2e global setup (D14, K8)", () => {
     vi.doUnmock("../src/lib/products.ts");
     vi.doUnmock("../src/lib/cloudinary.ts");
     vi.resetModules();
-    return { outcome, order, resets, deletes, txOptions, passwords, ADMIN_ACCOUNTS, printed: [...log.mock.calls, ...error.mock.calls] };
+    vi.unstubAllGlobals();
+    return { outcome, order, resets, deletes, txOptions, passwords, ADMIN_ACCOUNTS, fetches, printed: [...log.mock.calls, ...error.mock.calls] };
   }
 
   it("without it: loads .env, checks the development host before importing db, resets every account, deletes leftover E2E products (M3 D24), prints nothing", async () => {
     const run = await runSetup(() => {});
     expect(run.outcome).toBe("resolved");
-    expect(run.order).toEqual(["load", "assert", "db", "find products"]);
+    expect(run.order.filter((step) => step !== "fetch")).toEqual(["load", "assert", "db", "find products"]);
     // Each leftover E2E product goes through the delete transaction; only queued media reach the real destroy.
     expect(run.deletes).toEqual([
       { where: { name: { startsWith: "E2E " } }, select: { id: true } },
@@ -372,5 +379,43 @@ describe("e2e global setup (D14, K8)", () => {
     expect(run.order).toEqual(["load", "assert"]);
     expect(run.resets).toEqual([]);
     expect(run.deletes).toEqual([]);
+  });
+
+  // M5.8: the first test of each worker paid the cold dev server (start-up, route compiles, first connections) and
+  // ran past the 30 s test timeout. Every page route is requested once, one at a time, after the database work and
+  // before any test, without a cookie, from the local server.
+  it("warms every page route on the local server, one at a time, after the database work (M5.8)", async () => {
+    const run = await runSetup(() => {});
+    expect(run.outcome).toBe("resolved");
+    const firstFetch = run.order.indexOf("fetch");
+    expect(firstFetch).toBe(run.order.indexOf("find products") + 1);
+    expect(run.order.slice(firstFetch).every((step) => step === "fetch")).toBe(true);
+    const urls = run.fetches.map((f) => new URL(f.url));
+    for (const url of urls) expect(url.origin).toBe("http://localhost:3000");
+    for (const { init } of run.fetches) {
+      expect(new Headers(init?.headers).has("cookie")).toBe(false);
+      expect(init?.redirect).toBe("manual");
+    }
+    // Every page file of the app, as a path pattern, must be among the warmed URLs.
+    const pages = walk(join(SRC, "app")).filter((path) => /\/page\.[jt]sx?$/.test(path));
+    expect(pages.length).toBeGreaterThan(0);
+    for (const page of pages) {
+      const route =
+        relative(join(SRC, "app"), page)
+          .replace(/\/?page\.[jt]sx?$/, "")
+          .split("/")
+          .filter((segment) => segment && !/^\(.*\)$/.test(segment))
+          .map((segment) => (/^\[.*\]$/.test(segment) ? "[^/]+" : segment))
+          .join("/");
+      const pattern = new RegExp(`^/${route}$`);
+      expect(urls.some((url) => pattern.test(url.pathname)), `no warm-up request for ${relative(ROOT, page)}`).toBe(true);
+    }
+  });
+
+  it("warms nothing when the host guard throws (M5.8)", async () => {
+    const run = await runSetup(() => {
+      throw new Error("refusing to run");
+    });
+    expect(run.fetches).toEqual([]);
   });
 });

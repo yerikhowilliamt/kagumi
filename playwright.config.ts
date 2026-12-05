@@ -13,6 +13,9 @@ export default defineConfig({
   // M5.7: a server result may take the app's own budget, maxWait 10 s to start a transaction (TD-007) plus Prisma's
   // default 5 s transaction timeout, before the app answers with an error. Waits on local state set their own.
   expect: { timeout: 15_000 },
+  // M5.8: with four workers, the first minute's requests took up to 29 s in the app (P2028, stream errors) over the
+  // Wi-Fi; with two, none took 5 s and the run was as long. The product projects keep one worker each.
+  workers: 2,
   // M3 plan D5, D24: the product specs create visible products, while the storefront specs expect exactly the seed.
   // So they run in their own projects, which start only after both existing projects have finished. One worker per
   // product project (M3.4): four product specs at once load the dev server enough to slow admin actions and logins.
