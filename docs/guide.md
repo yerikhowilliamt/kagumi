@@ -128,13 +128,14 @@ npm run typecheck
 npm test
 ```
 
-**Network rule (TD-006).** The three regression runs of a milestone close and every check against production run over the phone hotspot. Before run 1, print the default gateway and stop if it is not the hotspot's `172.20.10.1`:
+**Network rule (TD-006, M5 plan D6).** Before run 1 of a milestone close's regression, and before checks against production, print the default gateway and run the read-only probe on the network in use:
 
 ```sh
 route -n get default | grep gateway
+node scripts/probe-db.ts
 ```
 
-Task runs may use any network; a failure on a connection error there is reported, never retried silently.
+The probe times ten one-statement transactions on the development branch and prints `ok` when every one after the first (a new connection's start) took under 200 ms, `slow` (exit 1) otherwise. Go ahead only on `ok`; on `slow`, switch networks (the Wi-Fi or the phone hotspot) and probe again. Record the gateway and the probe's line in the handoff. Neither network is reliably clean: the Wi-Fi drops new connections, the hotspot has been slow to Neon and to Cloudinary over IPv6 (TD-006). Task runs may use any network; a failure on a connection error there is reported, never retried silently.
 
 Other commands:
 
@@ -143,6 +144,8 @@ Other commands:
 | `npx vitest run tests/db` | Only the database tests |
 | `npx playwright test e2e/admin-products.spec.ts --no-deps` | Only the product spec, without its dependency projects (naming a spec alone still runs both of them in full). Writes as `npm run test:e2e` describes |
 | `npx playwright test e2e/admin-media.spec.ts --no-deps` | Only the media spec, the same way. Uploads to Cloudinary and writes as `npm run test:e2e` describes |
+| `node scripts/probe-db.ts` | The network probe of the rule above. Reads only; refuses unless `DATABASE_URL` is the development branch |
+| `E2E_CPU_RATE=6 npx playwright test --project=desktop --workers=1 --timeout=90000`, then `E2E_CPU_RATE=6 npx playwright test --project=products-desktop --no-deps --timeout=90000` | The hydration sweep (TD-008): every page's CPU slowed 6× through a CDP session (`e2e/throttle.ts`), so an action taken before React attaches its handlers fails. Unset, `E2E_CPU_RATE` has no effect. One worker: with four throttled workers (M5.4), server round trips passed the 5 s `expect` timeout from load alone (12 failures, all passing on one worker), which hides a real race among them. Writes as `npm run test:e2e` describes. A failing first action after a navigation is repeated in `expect(…).toPass()`, its assertion unchanged |
 | `node scripts/create-admin.ts` | Creates or resets the development admin account from `ADMIN_EMAIL` and `ADMIN_PASSWORD` (§4) |
 | `node --env-file=.env.prod-admin scripts/create-admin.ts` | Creates or resets the production admin account; the project owner only (§4) |
 | `PLAYWRIGHT_BASE_URL=https://kagumi-dough.vercel.app npx playwright test e2e/theme.spec.ts --project=mobile-360 --project=desktop` | The theme tests against production, with no local server. Name the two projects: without them the product projects pull in their dependency projects in full, and the specs that write throw at load, so no test runs (M3 release). Writes nothing while the storefront has no `/api/t` beacons. Once beacons exist, each run records `page_view` events in production |
@@ -313,9 +316,11 @@ prisma/
   seed.ts            Development seed with the development-host guard
 scripts/
   create-admin.ts    Creates or resets the development admin account (§4), with the seed's guard; production mode for the owner's account
+  probe-db.ts        Read-only network probe of §3: ten timed one-statement transactions on the development branch, with the seed's guard
 tests/               Vitest tests; tests/db/ needs the development branch. tests/admin-actions.test.ts is the admin gate test
 e2e/                 Playwright tests; global-setup.ts resets the e2e admin accounts listed in admin.ts and deletes leftover `E2E …` products through the delete path;
-                     fixtures/ holds clip.mp4 (2 s) and long.mp4 (31 s), 160×200 VP9 videos for the media spec
+                     fixtures/ holds clip.mp4 (2 s) and long.mp4 (31 s), 160×200 VP9 videos for the media spec;
+                     every spec imports from throttle.ts, which slows each page's CPU when E2E_CPU_RATE is set (§3)
 public/images/       Brand images
 images/              Original brand images, the source of the copies in src/app/ and public/images/; hampers-natal.jpg is also the photo e2e/admin-media.spec.ts uploads
 docs/                Design documents, ADRs and this guide

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./throttle";
 
 test("home page serves the storefront with metadata and icons", async ({ page, request }) => {
   const response = await page.goto("/");

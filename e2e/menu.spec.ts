@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./throttle";
 
 // The development seed (P15 plus the D7 fixtures), in sortOrder: name, category, tag, price text.
 const SEED = [

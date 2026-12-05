@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./throttle";
 
 const WHATSAPP = "https://wa.me/6285159545168";
 // The development seed (P15 plus the D7 fixtures), in sortOrder.

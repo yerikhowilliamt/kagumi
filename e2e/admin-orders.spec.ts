@@ -1,4 +1,4 @@
-import { devices, expect, test as base, type Page } from "@playwright/test";
+import { devices, expect, test as base, type Page } from "./throttle";
 import { formatDateMedium } from "../src/lib/order";
 import { loginAs } from "./admin";
 

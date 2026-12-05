@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { devices, expect, test, type Browser, type Page } from "@playwright/test";
+import { devices, expect, test, type Browser, type Page } from "./throttle";
 import { assertDevelopmentDatabase } from "../prisma/seed.ts";
 import { loginAs } from "./admin";
 

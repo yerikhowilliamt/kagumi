@@ -1,4 +1,4 @@
-import { devices, expect, test as base, type Page, type Route } from "@playwright/test";
+import { devices, expect, test as base, type Page, type Route } from "./throttle";
 import { formatDateLong } from "../src/lib/order";
 
 // M1.7 checkout (FR11–FR14, design.md §6 Cart sheet steps 2 and 3, milestone plan D1, D2, D20, D21, D26).

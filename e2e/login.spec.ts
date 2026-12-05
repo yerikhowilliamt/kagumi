@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { expect, test, type BrowserContext, type ElementHandle, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type ElementHandle, type Page } from "./throttle";
 import { ADMIN_ACCOUNTS, adminPassword, fillLogin, loginAs, withPasswordTyped } from "./admin";
 
 // M2.2 login (PRD FR15, FR19–FR21, design.md §7 Login, M2 plan D2, D4, D8, D11, D14, D21, D22).

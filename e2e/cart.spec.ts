@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./throttle";
 
 // M1.5 cart (FR8–FR10, design.md §6 Cart sheet, Toast, Mobile cart bar, Navigation). Seed products (P15):
 // Hampers Natal is a priced pre-order (Rp35.000, deadline 2026-12-10); Soft Cookies is ready stock without a price.

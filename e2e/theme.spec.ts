@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./throttle";
 
 // --bg from design.md §2.2 (tests/tokens.test.ts ties these to the spec).
 const BG = { light: "#faf8f3", dark: "#0b1220" } as const;

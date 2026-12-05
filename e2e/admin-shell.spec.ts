@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./throttle";
 import { loginAs } from "./admin";
 
 // M2.3 admin shell (design.md §7 Shell and Status bar, PRD FR36, M2 plan D6, D17, D22).

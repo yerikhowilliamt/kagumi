@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./throttle";
 
 // M1.4 product detail (FR6 without media, design.md §6 Product detail). Seed products (P15):
 // Hampers Natal is a priced pre-order with deadline 2026-12-10; Soft Cookies is ready stock without a price.
