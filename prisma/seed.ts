@@ -35,7 +35,10 @@ const products = [
  * Guards the seed and tests/db against a production URL pasted into .env (milestone plan R2).
  */
 export function assertDevelopmentDatabase(env: Record<string, string | undefined> = process.env) {
-  const host = env.DATABASE_URL ? new URL(env.DATABASE_URL).hostname.replace("-pooler.", ".") : undefined;
+  // SEC-M5-08: never `new URL()` an unparsable value, its error quotes the whole URL; it is refused below instead.
+  const raw = env.DATABASE_URL ?? "";
+  const url = URL.canParse(raw) ? new URL(raw) : undefined;
+  const host = url?.hostname.replace("-pooler.", ".");
   if (!env.DEV_DATABASE_HOST || host !== env.DEV_DATABASE_HOST) {
     throw new Error("DATABASE_URL is not the development branch named in DEV_DATABASE_HOST; refusing to run");
   }

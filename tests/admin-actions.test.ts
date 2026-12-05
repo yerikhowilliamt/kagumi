@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { visitorHash } from "@/lib/tracking";
 
 // M2 plan D4, D12 (the gate test, exit criterion 2), D11 (login's server error), D14 (the e2e global setup).
 // next/headers is mocked with a request that has no live session (no cookie, or a token the database doesn't know),
@@ -11,8 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const cookieStore = { get: vi.fn((): { value: string } | undefined => undefined), set: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({
   cookies: async () => cookieStore,
-  headers: async () => new Headers({ "user-agent": "kagumi-gate-test" }),
+  headers: async () => requestHeaders,
 }));
+let requestHeaders = new Headers({ "user-agent": "kagumi-gate-test" });
 
 const dbReads: string[] = [];
 let dbRead: (prop: string) => unknown = () => undefined;
@@ -74,6 +76,7 @@ async function redirectOf(run: () => unknown): Promise<string> {
 }
 
 beforeEach(() => {
+  requestHeaders = new Headers({ "user-agent": "kagumi-gate-test" });
   dbReads.length = 0;
   dbRead = () => undefined;
   cookieStore.get.mockReset();
@@ -231,6 +234,34 @@ describe("login (D11)", () => {
     expect(logged).not.toContain(EMAIL);
     expect(logged).not.toContain(PASSWORD);
     expect(cookieStore.set).not.toHaveBeenCalled();
+  });
+
+  it("keys the failure limit on the request's IP alone, whatever the user agent (SEC-M5-09)", async () => {
+    vi.stubEnv("TRACKING_SECRET", "test-secret-not-real");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T03:00:00Z"));
+    try {
+      // The first $queryRaw is the rate-limit upsert; record its key, then stop the login.
+      const keys: unknown[] = [];
+      dbRead = (prop) =>
+        prop === "$queryRaw"
+          ? (_sql: TemplateStringsArray, key: unknown) => {
+              keys.push(key);
+              throw new Error("stop here");
+            }
+          : undefined;
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { login } = await import("@/app/admin/actions");
+      for (const ua of ["kagumi-test-a", "kagumi-test-b"]) {
+        requestHeaders = new Headers({ "x-forwarded-for": "203.0.113.7", "user-agent": ua });
+        await expect(login(null, form())).resolves.toEqual({ error: "server" });
+      }
+      const ipOnly = `login:${visitorHash({ ip: "203.0.113.7", ua: "", now: new Date(), secret: "test-secret-not-real" })}`;
+      expect(keys).toEqual([ipOnly, ipOnly]);
+      expect(ipOnly).not.toBe(`login:${visitorHash({ ip: "", ua: "", now: new Date(), secret: "test-secret-not-real" })}`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns invalid for a missing field before any database read", async () => {
