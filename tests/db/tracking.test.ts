@@ -1,6 +1,8 @@
 // /api/t against the development branch (task M4.1 K2–K5), written from the M4 plan §4.3 (D1, D3) and exit
 // criteria 1 and 4. Every test runs in a transaction that is always rolled back, with a fixed `now` (W1): nothing
 // persists. The known-product list is read from the test's transaction, as the route reads it through its cache.
+// The route itself (TR-M4.1-01) runs with its `db` set to the test's transaction and `unstable_cache` passing its
+// function through, so its own wiring of the product list and the database is what stores or drops the row.
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { assertDevelopmentDatabase } from "../../prisma/seed.ts";
@@ -10,6 +12,21 @@ if (!process.env.DATABASE_URL) {
   throw new Error("DATABASE_URL is not set: tests/db needs the development branch in .env");
 }
 assertDevelopmentDatabase();
+
+const state = vi.hoisted(() => ({ tx: null as unknown }));
+vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn }));
+vi.mock("@/lib/db", async (importOriginal) => {
+  const real = (await importOriginal<typeof import("@/lib/db")>()).db;
+  return {
+    db: new Proxy(real, {
+      get(target, prop) {
+        const client = (state.tx ?? target) as typeof real;
+        const value = Reflect.get(client, prop);
+        return typeof value === "function" ? value.bind(client) : value;
+      },
+    }),
+  };
+});
 
 const { db } = await import("@/lib/db");
 
@@ -175,5 +192,38 @@ describe("activeProductIds (D3)", () => {
       expect(ids).toContain(past.id);
       expect(ids).not.toContain(hidden);
     });
+  });
+});
+
+describe("POST /api/t (TR-M4.1-01)", () => {
+  it("stores a beacon for an active product, drops a hidden one, and answers 204 with no body either way", async () => {
+    vi.stubEnv("TRACKING_SECRET", SECRET);
+    const { POST } = await import("@/app/api/t/route");
+    const post = (body: unknown) =>
+      POST(new Request("http://localhost/api/t", { method: "POST", headers: headers(), body: JSON.stringify(body) }));
+    try {
+      await rolledBack(async (tx) => {
+        state.tx = tx;
+        const { shown, hidden } = await fixtures(tx);
+        for (const body of [
+          { type: "product_view", productId: shown },
+          { type: "add_to_cart", productId: hidden },
+          { type: "add_to_cart", productId: shown },
+        ]) {
+          const response = await post(body);
+          expect(response.status).toBe(204);
+          expect(await response.text()).toBe("");
+        }
+        const rows = await tx.event.findMany({ where: { productId: { in: [shown, hidden] } }, orderBy: { id: "asc" } });
+        expect(rows.map(({ type, productId }) => ({ type, productId }))).toEqual([
+          { type: "PRODUCT_VIEW", productId: shown },
+          { type: "ADD_TO_CART", productId: shown },
+        ]);
+        expect(rows.every((row) => /^[0-9a-f]{64}$/.test(row.visitorHash))).toBe(true);
+      });
+    } finally {
+      state.tx = null;
+      vi.unstubAllEnvs();
+    }
   });
 });

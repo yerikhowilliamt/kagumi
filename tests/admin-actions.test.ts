@@ -33,8 +33,9 @@ vi.mock("@/lib/db", () => ({
 const ROOT = join(import.meta.dirname, "..");
 const SRC = join(ROOT, "src");
 const PUBLIC_ACTIONS = ["createOrder", "login"];
-// M4 plan D4: the only route handlers that answer without a session. Each has its own test of what it accepts.
-const PUBLIC_ROUTES = ["src/app/api/t/route.ts"];
+// M4 plan D4: the only route handlers that answer without a session, each with the only exports it may have
+// (TR-M4.1-03: an admin method added to a public file fails). Each has its own test of what it accepts.
+const PUBLIC_ROUTES: Record<string, string[]> = { "src/app/api/t/route.ts": ["POST"] };
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -195,7 +196,7 @@ describe("admin gate (D4, D12)", () => {
     });
 
     it("every admin and API route handler outside PUBLIC_ROUTES redirects to /admin/login (D4)", async () => {
-      for (const file of routeHandlers.filter((s) => !PUBLIC_ROUTES.includes(s.rel))) {
+      for (const file of routeHandlers.filter((s) => !(s.rel in PUBLIC_ROUTES))) {
         const mod: Record<string, unknown> = await import(file.path);
         for (const [name, fn] of Object.entries(mod)) {
           if (typeof fn !== "function") continue;
@@ -208,7 +209,11 @@ describe("admin gate (D4, D12)", () => {
       }
       // Exactly the listed handlers are public, found by their source: a handler without requireAdmin() that is not
       // listed fails here even if the loop above were narrowed; a listed one that is gone or renamed fails too.
-      expect(routeHandlers.filter((s) => !s.text.includes("requireAdmin(")).map((s) => s.rel)).toEqual(PUBLIC_ROUTES);
+      expect(routeHandlers.filter((s) => !s.text.includes("requireAdmin(")).map((s) => s.rel)).toEqual(Object.keys(PUBLIC_ROUTES));
+      for (const file of routeHandlers.filter((s) => s.rel in PUBLIC_ROUTES)) {
+        const mod: Record<string, unknown> = await import(file.path);
+        expect(Object.keys(mod).sort(), file.rel).toEqual(PUBLIC_ROUTES[file.rel]);
+      }
     });
   });
 });

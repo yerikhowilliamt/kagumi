@@ -1,4 +1,4 @@
-// Visitor hash and request headers (milestone plan D3, System Design §4.6 step 3), written from the plan.
+// Visitor hash and request headers (milestone plan D3, System Design §4.6 step 4), written from the plan.
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { isBot, loginRateKey, requestVisitor, visitorHash } from "@/lib/tracking";
