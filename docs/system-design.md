@@ -391,7 +391,7 @@ The choices most expensive to reverse are recorded as ADRs: [ADR-0001](adrs/0001
 - **Timeline:** the full scope in ~2 weeks is the main risk (PRD §9). Build order: storefront + cart → checkout/orders → auth → products + media → statistics.
 - **Personal data retention:** decided 2026-11-15: customer names and addresses in `orders` are kept for now. A retention period (around 12 months) is set after launch.
 - **Prisma bundle size and cold start** on Vercel functions: check during setup that the Rust-free client + Neon adapter work as expected. Fall back to the pooled connection string with the standard driver if needed.
-- **WhatsApp hand-off on iOS/in-app browsers** (Instagram's in-app browser): test that `location.href = wa.me/...` opens WhatsApp. The confirmation screen keeps a "Buka WhatsApp lagi" button as a manual fallback.
+- **WhatsApp hand-off on iOS/in-app browsers** (Instagram's in-app browser): confirmed 2026-12-05 in the M5 launch checks: a test order on production from the Instagram in-app browser on an iPhone opened WhatsApp from `location.href` by itself and the message reached the shop. The confirmation screen keeps a "Buka WhatsApp lagi" button as a manual fallback.
 - **Order spam:** rate limits slow it down but can't stop a determined attacker. If it happens, add a lightweight challenge later.
 - **Fonts:** decided 2026-11-16: both fonts are self-hosted ([design.md](design.md) §3).
 
