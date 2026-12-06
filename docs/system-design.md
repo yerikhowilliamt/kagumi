@@ -196,13 +196,15 @@ Steps 1–4 run in one interactive transaction, in this order: validation (inval
 
 ### 4.6 Statistics (`lib/tracking.ts`, `/api/t`)
 
-- **Client:** `navigator.sendBeacon('/api/t', {type, productId?})` for `page_view`, `product_view`, `add_to_cart`. `checkout` is recorded by the server (4.3).
-- **Endpoint:**
-  1. Drop requests from known bot user agents (`bot|crawl|spider|preview|lighthouse|headless`).
-  2. Validate the body with Zod: the type is one of the 3 client types, and the product ID exists in the active product list (cached).
-  3. Compute `visitor = sha256(ip + ua + dailySalt)`, where `dailySalt = HMAC(TRACKING_SECRET, YYYY-MM-DD in Asia/Jakarta)`. Nothing to store or rotate, raw IPs never persist, and hashes can't be linked across days.
-  4. Rate-limit: max 60 events per visitor per 10 minutes, counted in `rate_limits`.
-  5. Insert into `events`. Respond `204` either way.
+- **Client (beacons):** `navigator.sendBeacon('/api/t', JSON.stringify(body))`, a string, so it is sent as `text/plain` without a preflight; no `fetch` fallback where `sendBeacon` is missing. `StoreProvider` sends `{"type":"page_view"}` once per load of `/` (on mount), `{"type":"product_view","productId":…}` each time the detail dialog opens, and `{"type":"add_to_cart","productId":…}` on each add from a menu card or the detail dialog that changes the cart. Quantity changes and removals in the cart sheet send nothing. No cookie, no batching. `checkout` is recorded by the server (4.3).
+- **Endpoint `POST /api/t`** (public, no session; other methods get Next.js's 405). The body is read with `request.text()` whatever the content type. Checks, in order (`recordEvent` in `lib/tracking.ts`):
+  1. Drop requests whose user agent is empty or matches `bot|crawl|spider|preview|lighthouse|headless` (case-insensitive).
+  2. Drop a body over 1 KB (UTF-8), invalid JSON, or one that fails the strict Zod schema: exactly `{"type":"page_view"}`, `{"type":"product_view","productId":"<uuid>"}` or `{"type":"add_to_cart","productId":"<uuid>"}`, no other key. So `checkout` can never come from a browser.
+  3. Drop a `productId` that is not in the active product list (`is_active`, past-deadline products included), read through `unstable_cache` tagged `products`, so every admin mutation refreshes it.
+  4. Compute `visitor = sha256(ip + ua + dailySalt)`, where `dailySalt = HMAC(TRACKING_SECRET, YYYY-MM-DD in Asia/Jakarta)`. Nothing to store or rotate, raw IPs never persist, and hashes can't be linked across days.
+  5. Rate-limit: max 60 events per visitor per 10 minutes, key `track:<visitor>` in `rate_limits`; over the limit, drop.
+  6. Insert into `events` (`type`, `product_id`, null for `page_view`, `visitor_hash`, `created_at`); never the IP, user agent or body. Steps 5 and 6 are two statements without a transaction: an event lost after its hit was counted is harmless.
+  - The response is always `204` with an empty body: recorded, dropped, or failed. Anything thrown (a missing `TRACKING_SECRET` included) logs one `console.error` line with the error name and code, never the body, IP or user agent.
 - **Dashboard queries:** aggregates computed on request with `GROUP BY date_trunc('day', created_at AT TIME ZONE 'Asia/Jakarta')`, served by indexes on `(created_at)` and `(type, product_id, created_at)`. At ≲ 100k rows this stays in milliseconds, so there are no pre-aggregated tables. Order KPIs come from `orders`. The headline numbers and the visitors chart run the same query for the previous period of the same length (FR35). The 90-day retention covers the 30-day view and its previous 30 days.
 
 ### 4.7 Daily cron (`/api/cron/cleanup`)

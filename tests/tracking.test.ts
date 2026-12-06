@@ -1,7 +1,8 @@
 // Visitor hash and request headers (milestone plan D3, System Design §4.6 step 3), written from the plan.
 import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { loginRateKey, requestVisitor, visitorHash } from "@/lib/tracking";
+import { isBot, loginRateKey, requestVisitor, visitorHash } from "@/lib/tracking";
+import { parseTrackEvent } from "@/lib/validation";
 
 const SECRET = "test-secret-not-a-real-value";
 const IP = "203.0.113.7";
@@ -70,5 +71,63 @@ describe("requestVisitor (D3)", () => {
     expect(requestVisitor(new Headers({ "x-real-ip": " 198.51.100.1 " }))).toEqual({ ip: "198.51.100.1", ua: "" });
     expect(requestVisitor(new Headers({ "x-forwarded-for": "", "x-real-ip": "198.51.100.1" }))).toEqual({ ip: "198.51.100.1", ua: "" });
     expect(requestVisitor(new Headers())).toEqual({ ip: "", ua: "" });
+  });
+});
+
+// M4.1, written from the M4 plan §4.3 (D1) and System Design §4.6 step 1–2.
+describe("isBot (D1 step 1)", () => {
+  it("drops an empty user agent and every listed word, in any case", () => {
+    for (const ua of ["", "Googlebot/2.1", "Mozilla/5.0 (compatible; bingbot/2.0)", "AhrefsCrawler", "Baiduspider", "Slack link preview", "x Chrome-Lighthouse", "Mozilla/5.0 HeadlessChrome/120", "kagumi-e2e-headless"]) {
+      expect(isBot(ua), ua).toBe(true);
+    }
+  });
+
+  it("keeps ordinary browsers, the Lighthouse default mobile user agent included (X5)", () => {
+    for (const ua of [
+      UA,
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36 kagumi-e2e/t-1",
+      "Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36",
+    ]) {
+      expect(isBot(ua), ua).toBe(false);
+    }
+  });
+});
+
+describe("parseTrackEvent (D1 step 2)", () => {
+  const ID = "0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
+
+  it("accepts the three client types and maps them to the stored enum", () => {
+    expect(parseTrackEvent('{"type":"page_view"}')).toEqual({ type: "PAGE_VIEW", productId: null });
+    expect(parseTrackEvent(`{"type":"product_view","productId":"${ID}"}`)).toEqual({ type: "PRODUCT_VIEW", productId: ID });
+    expect(parseTrackEvent(`{"type":"add_to_cart","productId":"${ID.toUpperCase()}"}`)).toEqual({ type: "ADD_TO_CART", productId: ID });
+  });
+
+  it("refuses checkout, other types, a wrong case, extra keys, a missing or forbidden productId", () => {
+    for (const body of [
+      '{"type":"checkout"}',
+      `{"type":"checkout","productId":"${ID}"}`,
+      '{"type":"PAGE_VIEW"}',
+      '{"type":"purchase"}',
+      '{"type":"page_view","x":1}',
+      `{"type":"page_view","productId":"${ID}"}`,
+      `{"type":"product_view","productId":"${ID}","qty":2}`,
+      '{"type":"product_view"}',
+      '{"type":"add_to_cart","productId":"not-a-uuid"}',
+      "{}",
+      "[]",
+      "null",
+      '"page_view"',
+    ]) {
+      expect(parseTrackEvent(body), body).toBeNull();
+    }
+  });
+
+  it("refuses invalid JSON and a body over 1 KB", () => {
+    expect(parseTrackEvent("")).toBeNull();
+    expect(parseTrackEvent("{type:page_view}")).toBeNull();
+    const padded = (n: number) => `{"type":"page_view"${" ".repeat(n - 20)}}`;
+    expect(padded(1024)).toHaveLength(1024);
+    expect(parseTrackEvent(padded(1024))).toEqual({ type: "PAGE_VIEW", productId: null });
+    expect(parseTrackEvent(padded(1025))).toBeNull();
   });
 });

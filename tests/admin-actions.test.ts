@@ -33,6 +33,8 @@ vi.mock("@/lib/db", () => ({
 const ROOT = join(import.meta.dirname, "..");
 const SRC = join(ROOT, "src");
 const PUBLIC_ACTIONS = ["createOrder", "login"];
+// M4 plan D4: the only route handlers that answer without a session. Each has its own test of what it accepts.
+const PUBLIC_ROUTES = ["src/app/api/t/route.ts"];
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -192,8 +194,8 @@ describe("admin gate (D4, D12)", () => {
       expect(called).toContain("src/app/admin/(protected)/produk/[id]/page.tsx default");
     });
 
-    it("every admin and API route handler redirects to /admin/login (none exist in M2)", async () => {
-      for (const file of routeHandlers) {
+    it("every admin and API route handler outside PUBLIC_ROUTES redirects to /admin/login (D4)", async () => {
+      for (const file of routeHandlers.filter((s) => !PUBLIC_ROUTES.includes(s.rel))) {
         const mod: Record<string, unknown> = await import(file.path);
         for (const [name, fn] of Object.entries(mod)) {
           if (typeof fn !== "function") continue;
@@ -204,7 +206,9 @@ describe("admin gate (D4, D12)", () => {
           expect(dbReads, `${file.rel} ${name}`).toEqual(mode.reads);
         }
       }
-      expect(routeHandlers.map((s) => s.rel)).toEqual([]);
+      // Exactly the listed handlers are public, found by their source: a handler without requireAdmin() that is not
+      // listed fails here even if the loop above were narrowed; a listed one that is gone or renamed fails too.
+      expect(routeHandlers.filter((s) => !s.text.includes("requireAdmin(")).map((s) => s.rel)).toEqual(PUBLIC_ROUTES);
     });
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { addOutcome, CART_KEY, parseCart, removeLine, serializeCart, setQty, type CartLine } from "@/lib/cart";
 import type { StoreProduct } from "@/lib/menu";
 import { jakartaToday } from "@/lib/order";
@@ -47,6 +47,10 @@ const subscribe = (notify: () => void) => {
   return () => document.removeEventListener("visibilitychange", notify);
 };
 
+// M4 plan §4.3 (D1, D2): fire and forget, a string so no preflight; no fallback where sendBeacon is missing.
+type Beacon = { type: "page_view" } | { type: "product_view" | "add_to_cart"; productId: string };
+const track = (body: Beacon) => navigator.sendBeacon?.("/api/t", JSON.stringify(body));
+
 export default function StoreProvider({
   products,
   today,
@@ -64,6 +68,14 @@ export default function StoreProvider({
   const [lines, setLines] = useState<CartLine[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [toast, setToast] = useState<Store["toast"]>(null);
+  const pageViewSent = useRef(false);
+
+  // Once per load of the page: Strict Mode runs this effect twice in development, the ref keeps it to one beacon.
+  useEffect(() => {
+    if (pageViewSent.current) return;
+    pageViewSent.current = true;
+    track({ type: "page_view" });
+  }, []);
 
   // After mount, so the server markup and hydration see an empty cart.
   useEffect(() => {
@@ -99,6 +111,7 @@ export default function StoreProvider({
       setSelectedId(id);
       setDetailOpen(true);
       setToast(null);
+      track({ type: "product_view", productId: id });
     },
     closeDetail: () => setDetailOpen(false),
     lines,
@@ -111,7 +124,11 @@ export default function StoreProvider({
     closeCart: () => setCartOpen(false),
     addToCart: (id, qty) => {
       const result = addOutcome(lines, id, qty, products.find((p) => p.id === id)?.name ?? "");
-      if (result.lines) save(result.lines);
+      // Only an add that changed the cart counts; a full cart or a line already at the maximum sends nothing.
+      if (result.lines) {
+        save(result.lines);
+        track({ type: "add_to_cart", productId: id });
+      }
       if (result.toast) showToast(result.toast);
     },
     setLineQty: (id, qty) => save(setQty(lines, id, qty)),

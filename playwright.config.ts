@@ -2,8 +2,11 @@ import { defineConfig, devices } from "@playwright/test";
 
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
 const PRODUCT_SPECS = ["**/admin-products.spec.ts", "**/admin-media.spec.ts"];
-const mobile = { ...devices["Desktop Chrome"], viewport: { width: 360, height: 800 } };
-const desktop = { ...devices["Desktop Chrome"] };
+// M4.1: the "headless" token makes /api/t drop this default visitor's beacons as a bot (M4 plan D12), so only specs
+// with their own `kagumi-e2e/…` user agent record events, and the theme tests against production record none.
+const userAgent = `${devices["Desktop Chrome"].userAgent} kagumi-e2e-headless`;
+const mobile = { ...devices["Desktop Chrome"], userAgent, viewport: { width: 360, height: 800 } };
+const desktop = { ...devices["Desktop Chrome"], userAgent };
 
 export default defineConfig({
   testDir: "e2e",

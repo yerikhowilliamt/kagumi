@@ -128,3 +128,31 @@ export const productInput = z.object({
 
 export type ProductData = z.output<typeof productInput>;
 export type ProductField = keyof ProductData;
+
+// The /api/t body (M4 plan §4.3, D1). Strict: an extra key, or a productId on page_view, refuses the event.
+// `checkout` is not a client type: only createOrder records it (FR31).
+const productId = z.uuid().toLowerCase();
+const trackBody = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("page_view") }),
+  z.strictObject({ type: z.literal("product_view"), productId }),
+  z.strictObject({ type: z.literal("add_to_cart"), productId }),
+]);
+const TRACK_MAX_BYTES = 1024;
+
+/** The event a beacon body describes, as the `events` row stores it; null for anything else. */
+export function parseTrackEvent(text: string) {
+  if (new TextEncoder().encode(text).length > TRACK_MAX_BYTES) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const body = trackBody.safeParse(json);
+  if (!body.success) return null;
+  const { type } = body.data;
+  return {
+    type: type.toUpperCase() as "PAGE_VIEW" | "PRODUCT_VIEW" | "ADD_TO_CART",
+    productId: "productId" in body.data ? body.data.productId : null,
+  };
+}
